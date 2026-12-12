@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import axios from 'axios'
 import { apiClient } from '../api/client'
 import type { ConsumptionResponse, LatestReading } from '../types/electricity'
 import { daysAgo, today } from '../types/electricity'
@@ -7,12 +8,27 @@ function isToday(dateStr: string | null): boolean {
   return dateStr === today()
 }
 
+type EditState = { shortname: string; kwt_count: string; date: string }
+
+function apiErrorText(e: unknown, fallback: string): string {
+  if (axios.isAxiosError(e) && e.response?.data && typeof e.response.data === 'object') {
+    const data = e.response.data as Record<string, unknown>
+    const messages = Object.values(data).flatMap((v) => (Array.isArray(v) ? v : [v])).filter(Boolean)
+    if (messages.length) return messages.join(' ')
+  }
+  return fallback
+}
+
 function ReadingsTab() {
   const [readings, setReadings] = useState<LatestReading[] | null>(null)
   const [inputs, setInputs] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
+  // Исправление последнего показания комнаты (если при вводе ошиблись)
+  const [editing, setEditing] = useState<EditState | null>(null)
+  const [editError, setEditError] = useState<string | null>(null)
+  const [editSaving, setEditSaving] = useState(false)
 
   const load = () =>
     apiClient
@@ -47,6 +63,32 @@ function ReadingsTab() {
     }
   }
 
+  const startEdit = (r: LatestReading) => {
+    if (!r.date) return
+    setEditing({ shortname: r.shortname, kwt_count: r.kwt_count, date: r.date })
+    setEditError(null)
+    setSavedMsg(null)
+  }
+
+  const handleEditSave = async () => {
+    if (!editing || editing.kwt_count === '') return
+    setEditSaving(true)
+    setEditError(null)
+    try {
+      await apiClient.patch(`/api/electricity/latest/${encodeURIComponent(editing.shortname)}/`, {
+        kwt_count: editing.kwt_count,
+        date: editing.date,
+      })
+      setSavedMsg(`Показание комнаты ${editing.shortname} исправлено`)
+      setEditing(null)
+      load()
+    } catch (e) {
+      setEditError(apiErrorText(e, 'Не удалось исправить показание'))
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
   if (error) return <p className="error">{error}</p>
   if (readings === null) return <p>Загрузка…</p>
   if (readings.length === 0) return <p>Нет помещений со счётчиками.</p>
@@ -54,6 +96,7 @@ function ReadingsTab() {
   return (
     <>
       {savedMsg && <p className="hint-text">{savedMsg}</p>}
+      {editError && <p className="error">{editError}</p>}
       <div className="summary-table-wrap">
         <table className="summary-table">
           <thead>
@@ -62,26 +105,91 @@ function ReadingsTab() {
               <th>Последние показания</th>
               <th>Дата</th>
               <th>Новые показания</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
-            {readings.map((r) => (
-              <tr key={r.shortname} className={isToday(r.date) ? 'room_no_debt' : undefined}>
-                <td className="room-name">{r.shortname}</td>
-                <td>{r.kwt_count}</td>
-                <td>{r.date ?? '—'}{isToday(r.date) && ' (сегодня)'}</td>
-                <td>
-                  <input
-                    type="number"
-                    step="0.1"
-                    placeholder={r.kwt_count}
-                    value={inputs[r.shortname] ?? ''}
-                    onChange={(e) => setInput(r.shortname, e.target.value)}
-                    style={{ width: '110px' }}
-                  />
-                </td>
-              </tr>
-            ))}
+            {readings.map((r) => {
+              const isEditing = editing?.shortname === r.shortname
+              return (
+                <tr key={r.shortname} className={isToday(r.date) ? 'room_no_debt' : undefined}>
+                  <td className="room-name">{r.shortname}</td>
+                  <td>
+                    {isEditing ? (
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={editing.kwt_count}
+                        onChange={(e) => setEditing({ ...editing, kwt_count: e.target.value })}
+                        style={{ width: '110px' }}
+                        autoFocus
+                      />
+                    ) : (
+                      r.kwt_count
+                    )}
+                  </td>
+                  <td>
+                    {isEditing ? (
+                      <input
+                        type="date"
+                        value={editing.date}
+                        max={today()}
+                        onChange={(e) => setEditing({ ...editing, date: e.target.value })}
+                      />
+                    ) : (
+                      <>
+                        {r.date ?? '—'}
+                        {isToday(r.date) && ' (сегодня)'}
+                      </>
+                    )}
+                  </td>
+                  <td>
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder={r.kwt_count}
+                      value={inputs[r.shortname] ?? ''}
+                      onChange={(e) => setInput(r.shortname, e.target.value)}
+                      style={{ width: '110px' }}
+                      disabled={isEditing}
+                    />
+                  </td>
+                  <td className="reading-edit-actions">
+                    {isEditing ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleEditSave}
+                          disabled={editSaving || editing.kwt_count === ''}
+                        >
+                          {editSaving ? '…' : 'Сохранить'}
+                        </button>
+                        <button
+                          type="button"
+                          className="button-secondary"
+                          onClick={() => setEditing(null)}
+                          disabled={editSaving}
+                        >
+                          Отмена
+                        </button>
+                      </>
+                    ) : (
+                      r.date && (
+                        <button
+                          type="button"
+                          className="button-secondary"
+                          onClick={() => startEdit(r)}
+                          disabled={editing !== null}
+                          title="Исправить последнее показание"
+                        >
+                          Исправить
+                        </button>
+                      )
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>

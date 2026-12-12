@@ -12,6 +12,8 @@ export type RoomPayment = Payment & {
   contact_name: string | null
 }
 
+export type PaymentsScope = 'current' | 'all'
+
 export type RoomPaymentsResponse = {
   contract: {
     number: string
@@ -19,6 +21,7 @@ export type RoomPaymentsResponse = {
     price: number
     discount: number
   } | null
+  scope: PaymentsScope
   payments: PaginatedPayments<RoomPayment>
 }
 

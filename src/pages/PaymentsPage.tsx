@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiClient } from '../api/client'
 import { AllPaymentsView } from '../components/AllPaymentsView'
 import type { Room } from '../types/room'
-import type { FieldSuggestions, RoomPaymentsResponse } from '../types/payment'
+import type { FieldSuggestions, PaymentsScope, RoomPaymentsResponse } from '../types/payment'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -16,6 +16,9 @@ export function PaymentsPage() {
   const [selectedRoom, setSelectedRoom] = useState<string>(roomFromUrl ?? '')
   const [data, setData] = useState<RoomPaymentsResponse | null>(null)
   const [page, setPage] = useState(1)
+  // current — текущий договор за последние 3 месяца; all — вся история помещения, включая прошлые договоры
+  const [scope, setScope] = useState<PaymentsScope>('current')
+  const requestSeq = useRef(0)
   const [error, setError] = useState<string | null>(null)
 
   const [date, setDate] = useState(today())
@@ -38,29 +41,44 @@ export function PaymentsPage() {
 
   const handleRoomChange = (room: string) => {
     setSelectedRoom(room)
+    setData(null)
     setPage(1)
+    setScope('current')
     setSearchParams(room ? { room } : {}, { replace: true })
   }
 
-  const loadPayments = (room: string, pageNumber: number) => {
+  const handleScopeChange = (next: PaymentsScope) => {
+    setScope(next)
+    setPage(1)
+  }
+
+  const loadPayments = (room: string, pageNumber: number, paymentsScope: PaymentsScope) => {
     if (!room) return
-    setData(null)
+    // data не сбрасываем — иначе при листании/переключении режима форма сверху мигает
     setError(null)
+    // применяем только ответ на последний запрос — при быстром переключении ответы могут прийти не по порядку
+    const seq = ++requestSeq.current
     apiClient
-      .get<RoomPaymentsResponse>(`/api/rent/rooms/${room}/payments/`, { params: { page: pageNumber } })
-      .then((res) => setData(res.data))
-      .catch(() => setError('Не удалось загрузить оплаты'))
+      .get<RoomPaymentsResponse>(`/api/rent/rooms/${room}/payments/`, {
+        params: { page: pageNumber, scope: paymentsScope },
+      })
+      .then((res) => {
+        if (seq === requestSeq.current) setData(res.data)
+      })
+      .catch(() => {
+        if (seq === requestSeq.current) setError('Не удалось загрузить оплаты')
+      })
   }
 
   useEffect(() => {
     if (selectedRoom) {
-      loadPayments(selectedRoom, page)
+      loadPayments(selectedRoom, page, scope)
     } else {
       setData(null)
       setError(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedRoom, page])
+  }, [selectedRoom, page, scope])
 
   const handleSubmit = async () => {
     if (!selectedRoom || amount === '') return
@@ -77,8 +95,11 @@ export function PaymentsPage() {
       })
       setAmount('')
       setDiscount(0)
-      setPage(1)
-      loadPayments(selectedRoom, 1)
+      if (page === 1) {
+        loadPayments(selectedRoom, 1, scope)
+      } else {
+        setPage(1)
+      }
     } catch {
       setError('Не удалось сохранить оплату — проверьте поля')
     } finally {
@@ -122,54 +143,8 @@ export function PaymentsPage() {
             </p>
           )}
 
-          <div className="summary-table-wrap" style={{ marginBottom: '1rem' }}>
-            <table className="summary-table">
-              <thead>
-                <tr>
-                  <th>Дата</th>
-                  <th>Клиент</th>
-                  <th>Сумма</th>
-                  <th>Скидка</th>
-                  <th>Итого</th>
-                  <th>Счёт</th>
-                  <th>Статья</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.payments.results.length === 0 && (
-                  <tr>
-                    <td colSpan={7}>Пока нет оплат.</td>
-                  </tr>
-                )}
-                {data.payments.results.map((p, i) => (
-                  <tr key={i}>
-                    <td>{p.date}</td>
-                    <td>{p.contact_name || '—'}</td>
-                    <td>{p.amount.toLocaleString('ru-RU')}</td>
-                    <td>{p.discount ? p.discount.toLocaleString('ru-RU') : '—'}</td>
-                    <td>{p.total.toLocaleString('ru-RU')}</td>
-                    <td>{p.bank_account || '—'}</td>
-                    <td>{p.book_account || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {(data.payments.previous || data.payments.next) && (
-            <div className="pagination">
-              <button disabled={!data.payments.previous} onClick={() => setPage((p) => p - 1)}>
-                ← Назад
-              </button>
-              <span className="hint-text">Всего: {data.payments.count}</span>
-              <button disabled={!data.payments.next} onClick={() => setPage((p) => p + 1)}>
-                Вперёд →
-              </button>
-            </div>
-          )}
-
           {data.contract && (
-            <div className="payment-form">
+            <div className="payment-form" style={{ marginBottom: '1.5rem' }}>
               <div className="payment-form-title">Новая оплата</div>
               <div className="payment-form-grid">
                 <label className="payment-field">
@@ -213,6 +188,69 @@ export function PaymentsPage() {
                 disabled={saving || amount === ''}
               >
                 {saving ? 'Сохраняем…' : 'Добавить оплату'}
+              </button>
+            </div>
+          )}
+
+          <div className="payments-scope-bar">
+            <span className="payment-form-title" style={{ margin: 0 }}>
+              {scope === 'current' ? 'Оплаты по текущему договору за 3 месяца' : 'Все оплаты по помещению'}
+            </span>
+            <button
+              type="button"
+              className="button-secondary payments-scope-toggle"
+              onClick={() => handleScopeChange(scope === 'current' ? 'all' : 'current')}
+            >
+              {scope === 'current' ? 'Показать все оплаты, включая прошлые договоры' : 'Только текущий договор, 3 месяца'}
+            </button>
+          </div>
+
+          <div className="summary-table-wrap" style={{ marginBottom: '1rem' }}>
+            <table className="summary-table">
+              <thead>
+                <tr>
+                  <th>Дата</th>
+                  <th>Клиент</th>
+                  <th>Сумма</th>
+                  <th>Скидка</th>
+                  <th>Итого</th>
+                  <th>Счёт</th>
+                  <th>Статья</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.payments.results.length === 0 && (
+                  <tr>
+                    <td colSpan={7}>
+                      {scope === 'current'
+                        ? 'Нет оплат по текущему договору за последние 3 месяца.'
+                        : 'Пока нет оплат.'}
+                    </td>
+                  </tr>
+                )}
+                {data.payments.results.map((p, i) => (
+                  <tr key={i}>
+                    <td>{p.date}</td>
+                    <td>{p.contact_name || '—'}</td>
+                    <td>{p.amount.toLocaleString('ru-RU')}</td>
+                    <td>{p.discount ? p.discount.toLocaleString('ru-RU') : '—'}</td>
+                    <td>{p.total.toLocaleString('ru-RU')}</td>
+                    <td>{p.bank_account || '—'}</td>
+                    <td>{p.book_account || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {(data.payments.previous || data.payments.next) && (
+            <div className="pagination">
+              <button disabled={!data.payments.previous} onClick={() => setPage((p) => p - 1)}>
+                ← Назад
+              </button>
+              <span className="hint-text">Всего: {data.payments.count}</span>
+              <button disabled={!data.payments.next} onClick={() => setPage((p) => p + 1)}>
+                Вперёд →
               </button>
             </div>
           )}
