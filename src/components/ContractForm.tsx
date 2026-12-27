@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { apiClient } from '../api/client'
 import type { Room } from '../types/room'
 import { addDays, diffDays, DEFAULT_CONTRACT_DURATION_DAYS, type Contract, type ContractFormOption } from '../types/contract'
-import type { ElectricityFreeLimit } from '../types/electricity'
+import type { ElectricityFreeLimit, ElectricityTariff } from '../types/electricity'
 import { ContactPicker } from './ContactPicker'
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -37,6 +37,7 @@ export function ContractForm({ initialValues, rooms, onSubmit, onCancel }: Contr
   const [formOptions, setFormOptions] = useState<ContractFormOption[]>([])
   const [freeKwtLimit, setFreeKwtLimit] = useState<number | null>(initialValues?.free_kwt_limit ?? null)
   const [currentLimits, setCurrentLimits] = useState<ElectricityFreeLimit | null>(null)
+  const [kwtPrice, setKwtPrice] = useState<string | null>(initialValues?.kwt_price ?? null)
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -63,6 +64,15 @@ export function ContractForm({ initialValues, rooms, onSubmit, onCancel }: Contr
                 : effective.limit_without_washing_machine,
             )
           }
+        }
+      })
+      .catch(() => {})
+    apiClient
+      .get<ElectricityTariff[]>('/api/electricity/tariffs/')
+      .then((res) => {
+        if (isNew) {
+          const effective = res.data.find((t) => t.date_begin <= today()) ?? res.data[res.data.length - 1] ?? null
+          if (effective) setKwtPrice(effective.price)
         }
       })
       .catch(() => {})
@@ -114,6 +124,7 @@ export function ContractForm({ initialValues, rooms, onSubmit, onCancel }: Contr
         contact,
         form,
         free_kwt_limit: freeKwtLimit,
+        kwt_price: kwtPrice,
       }
       if (!isNew) {
         payload.status = contractStatus
@@ -227,6 +238,17 @@ export function ContractForm({ initialValues, rooms, onSubmit, onCancel }: Contr
             value={freeKwtLimit ?? ''}
             onChange={(e) => setFreeKwtLimit(e.target.value === '' ? null : Number(e.target.value))}
             title="Бесплатный лимит электричества; пусто — пункт не применяется"
+          />
+        </label>
+        <label className="field-narrow">
+          Тариф, руб/кВт·ч
+          <input
+            type="number"
+            step="0.01"
+            min={0}
+            value={kwtPrice ?? ''}
+            onChange={(e) => setKwtPrice(e.target.value === '' ? null : e.target.value)}
+            title="Тариф на момент заключения договора — фиксируется в бланке"
           />
         </label>
       </div>

@@ -13,6 +13,7 @@ export type Contract = {
   close_date: string | null
   form: string | null
   free_kwt_limit: number | null
+  kwt_price: string | null
 }
 
 export type ContractFormOption = {
