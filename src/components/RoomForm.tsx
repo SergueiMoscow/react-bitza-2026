@@ -158,6 +158,15 @@ export function RoomForm({ initialValues, buildings, isNew, onSubmit, onCancel }
         </label>
       </div>
 
+      <label className="checkbox-label">
+        <input
+          type="checkbox"
+          checked={values.has_washing_machine}
+          onChange={(e) => set('has_washing_machine', e.target.checked)}
+        />
+        Стиральная машина
+      </label>
+
       <label>
         Описание
         <input value={values.description ?? ''} onChange={(e) => set('description', e.target.value)} />

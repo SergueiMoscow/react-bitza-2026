@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { apiClient } from '../api/client'
 import type { Room } from '../types/room'
-import { addDays, diffDays, DEFAULT_CONTRACT_DURATION_DAYS, type Contract } from '../types/contract'
+import { addDays, diffDays, DEFAULT_CONTRACT_DURATION_DAYS, type Contract, type ContractFormOption } from '../types/contract'
+import type { ElectricityFreeLimit } from '../types/electricity'
 import { ContactPicker } from './ContactPicker'
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -31,9 +33,55 @@ export function ContractForm({ initialValues, rooms, onSubmit, onCancel }: Contr
   const [contactName, setContactName] = useState<string | null>(initialValues?.contact_name ?? null)
   const [contractStatus, setContractStatus] = useState<'A' | 'B'>(initialValues?.status ?? 'A')
   const [closeDate, setCloseDate] = useState(initialValues?.close_date ?? today())
+  const [form, setForm] = useState<string | null>(initialValues?.form ?? null)
+  const [formOptions, setFormOptions] = useState<ContractFormOption[]>([])
+  const [freeKwtLimit, setFreeKwtLimit] = useState<number | null>(initialValues?.free_kwt_limit ?? null)
+  const [currentLimits, setCurrentLimits] = useState<ElectricityFreeLimit | null>(null)
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    apiClient
+      .get<ContractFormOption[]>('/api/rent/contract-forms/')
+      .then((res) => {
+        setFormOptions(res.data)
+        if (isNew) setForm((f) => f ?? res.data[0]?.name ?? null)
+      })
+      .catch(() => setError('Не удалось загрузить бланки договоров'))
+    apiClient
+      .get<ElectricityFreeLimit[]>('/api/electricity/limits/')
+      .then((res) => {
+        const effective = res.data.find((l) => l.date_begin <= today()) ?? res.data[res.data.length - 1] ?? null
+        setCurrentLimits(effective)
+        if (isNew) {
+          const selectedRoom = rooms.find((r) => r.shortname === room)
+          if (effective && selectedRoom) {
+            setFreeKwtLimit(
+              selectedRoom.has_washing_machine
+                ? effective.limit_with_washing_machine
+                : effective.limit_without_washing_machine,
+            )
+          }
+        }
+      })
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const onRoomChange = (shortname: string) => {
+    setRoom(shortname)
+    if (isNew && currentLimits) {
+      const room = rooms.find((r) => r.shortname === shortname)
+      if (room) {
+        setFreeKwtLimit(
+          room.has_washing_machine
+            ? currentLimits.limit_with_washing_machine
+            : currentLimits.limit_without_washing_machine,
+        )
+      }
+    }
+  }
 
   const onDateBeginChange = (value: string) => {
     setDateBegin(value)
@@ -64,6 +112,8 @@ export function ContractForm({ initialValues, rooms, onSubmit, onCancel }: Contr
         deposit,
         discount,
         contact,
+        form,
+        free_kwt_limit: freeKwtLimit,
       }
       if (!isNew) {
         payload.status = contractStatus
@@ -100,7 +150,7 @@ export function ContractForm({ initialValues, rooms, onSubmit, onCancel }: Contr
       <div className="form-row">
         <label>
           Помещение
-          <select value={room} onChange={(e) => setRoom(e.target.value)} disabled={!isNew} required>
+          <select value={room} onChange={(e) => onRoomChange(e.target.value)} disabled={!isNew} required>
             {rooms.map((r) => (
               <option key={r.shortname} value={r.shortname}>
                 {r.shortname}
@@ -151,6 +201,33 @@ export function ContractForm({ initialValues, rooms, onSubmit, onCancel }: Contr
         <label>
           Скидка
           <input type="number" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} />
+        </label>
+      </div>
+
+      <div className="form-row">
+        <label>
+          Бланк договора
+          <select value={form ?? ''} onChange={(e) => setForm(e.target.value || null)}>
+            <option value="">—</option>
+            {form && !formOptions.some((f) => f.name === form) && (
+              <option value={form}>{form}</option>
+            )}
+            {formOptions.map((f) => (
+              <option key={f.name} value={f.name}>
+                {f.name} — {f.description}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field-narrow">
+          Лимит кВт·ч/мес
+          <input
+            type="number"
+            min={0}
+            value={freeKwtLimit ?? ''}
+            onChange={(e) => setFreeKwtLimit(e.target.value === '' ? null : Number(e.target.value))}
+            title="Бесплатный лимит электричества; пусто — пункт не применяется"
+          />
         </label>
       </div>
 

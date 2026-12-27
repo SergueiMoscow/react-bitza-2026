@@ -11,6 +11,14 @@ export type Contract = {
   contact_name?: string | null
   status: 'A' | 'B'
   close_date: string | null
+  form: string | null
+  free_kwt_limit: number | null
+}
+
+export type ContractFormOption = {
+  name: string
+  description: string
+  status: 'A' | 'B'
 }
 
 export function addDays(isoDate: string, days: number): string {

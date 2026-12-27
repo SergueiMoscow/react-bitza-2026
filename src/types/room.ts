@@ -19,6 +19,7 @@ export type Room = {
   type_watt_counter: CounterType
   type_hot_water_counter: CounterType
   type_cold_water_counter: CounterType
+  has_washing_machine: boolean
 }
 
 export type RoomFormValues = Room
@@ -45,5 +46,6 @@ export function emptyRoom(buildingId: number | null): RoomFormValues {
     type_watt_counter: 'N',
     type_hot_water_counter: 'N',
     type_cold_water_counter: 'N',
+    has_washing_machine: false,
   }
 }
