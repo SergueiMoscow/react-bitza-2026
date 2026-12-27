@@ -104,7 +104,9 @@ export function ContractRenewalPage() {
                   <tr key={c.number} className={ROW_CLASS[c.status_description]}>
                     <td className="room-name">{c.room}</td>
                     <td>
-                      {c.contact.surname} {c.contact.name}
+                      {c.contact
+                        ? `${c.contact.surname ?? ''} ${c.contact.name ?? ''}`.trim() || '—'
+                        : '—'}
                     </td>
                     <td>{latestPrintDate}</td>
                     <td>

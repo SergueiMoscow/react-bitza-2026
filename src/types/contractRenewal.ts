@@ -15,7 +15,7 @@ export type ContractRenewalEntry = {
   date_begin: string
   latest_prints: ContractPrint[]
   status_description: ContractRenewalStatus
-  contact: { surname: string | null; name: string | null }
+  contact: { surname: string | null; name: string | null } | null
   room: string
   recommended_contract_date: string | null
 }
