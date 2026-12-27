@@ -11,6 +11,7 @@ const STATUS_LABEL: Record<'A' | 'B', string> = { A: 'Активный', B: 'З�
 export function ContractsPage() {
   const [contracts, setContracts] = useState<Contract[] | null>(null)
   const [rooms, setRooms] = useState<Room[] | null>(null)
+  const [vacantRooms, setVacantRooms] = useState<Room[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [onlyActive, setOnlyActive] = useState(true)
   const [search, setSearch] = useState('')
@@ -22,12 +23,19 @@ export function ContractsPage() {
       .then((res) => setContracts(res.data))
       .catch(() => setError('Не удалось загрузить договоры'))
 
+  const loadVacantRooms = () =>
+    apiClient
+      .get<Room[]>('/api/rent/vacant-rooms/')
+      .then((res) => setVacantRooms(res.data))
+      .catch(() => setError('Не удалось загрузить свободные помещения'))
+
   useEffect(() => {
     loadContracts()
     apiClient
       .get<Room[]>('/api/rent/rooms/')
       .then((res) => setRooms(res.data))
       .catch(() => setError('Не удалось загрузить помещения'))
+    loadVacantRooms()
   }, [])
 
   const handleSave = async (payload: Record<string, unknown>) => {
@@ -38,6 +46,7 @@ export function ContractsPage() {
     }
     setEditing(null)
     loadContracts()
+    loadVacantRooms()
   }
 
   const q = search.trim().toLowerCase()
@@ -61,7 +70,11 @@ export function ContractsPage() {
           <input type="checkbox" checked={onlyActive} onChange={(e) => setOnlyActive(e.target.checked)} />
           Только активные
         </label>
-        <button onClick={() => setEditing('new')} disabled={!rooms || rooms.length === 0}>
+        <button
+          onClick={() => setEditing('new')}
+          disabled={!vacantRooms || vacantRooms.length === 0}
+          title={vacantRooms && vacantRooms.length === 0 ? 'Нет свободных сдающихся помещений' : undefined}
+        >
           + Добавить договор
         </button>
       </div>
@@ -119,7 +132,7 @@ export function ContractsPage() {
         <Modal title={editing === 'new' ? 'Новый договор' : 'Редактирование договора'} onClose={() => setEditing(null)}>
           <ContractForm
             initialValues={editing === 'new' ? null : editing}
-            rooms={rooms}
+            rooms={editing === 'new' ? (vacantRooms ?? []) : rooms}
             onSubmit={handleSave}
             onCancel={() => setEditing(null)}
           />
