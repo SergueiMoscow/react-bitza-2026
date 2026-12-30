@@ -38,7 +38,7 @@ export type ElectricityFreeLimit = {
   limit_without_washing_machine: number
 }
 
-export type MonthCharge = {
+export type PeriodCharge = {
   room: string
   contract: string
   date_begin: string
@@ -53,8 +53,5 @@ export type MonthCharge = {
 }
 
 export type ChargesResponse = {
-  month: string
-  results: MonthCharge[]
+  results: PeriodCharge[]
 }
-
-export const currentMonth = () => today().slice(0, 7)

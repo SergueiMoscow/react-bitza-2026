@@ -4,7 +4,7 @@ import { apiClient } from '../api/client'
 import type {
   ConsumptionResponse, LatestReading, ChargesResponse, ElectricityTariff, ElectricityFreeLimit,
 } from '../types/electricity'
-import { daysAgo, today, currentMonth } from '../types/electricity'
+import { daysAgo, today } from '../types/electricity'
 
 function isToday(dateStr: string | null): boolean {
   return dateStr === today()
@@ -276,24 +276,23 @@ function ConsumptionTab() {
 }
 
 function ChargesTab() {
-  const [month, setMonth] = useState(currentMonth())
   const [data, setData] = useState<ChargesResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [paying, setPaying] = useState<string | null>(null)
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
 
-  const load = (m: string) => {
+  const load = () => {
     setLoading(true)
     setError(null)
     apiClient
-      .get<ChargesResponse>('/api/electricity/charges/', { params: { month: m } })
+      .get<ChargesResponse>('/api/electricity/charges/')
       .then((res) => setData(res.data))
       .catch(() => setError('Не удалось загрузить начисления'))
       .finally(() => setLoading(false))
   }
 
-  useEffect(() => load(month), [])
+  useEffect(load, [])
 
   const handlePay = async (contract: string, room: string, amount: number) => {
     if (!window.confirm(`Внести оплату за электричество: ${room}, ${amount} руб?`)) return
@@ -301,11 +300,11 @@ function ChargesTab() {
     setError(null)
     setSavedMsg(null)
     try {
-      await apiClient.post('/api/electricity/charges/pay/', { contract, month }, {
+      await apiClient.post('/api/electricity/charges/pay/', { contract }, {
         headers: { 'Content-Type': 'application/json' },
       })
       setSavedMsg(`Оплата по комнате ${room} внесена`)
-      load(month)
+      load()
     } catch (e) {
       setError(apiErrorText(e, 'Не удалось внести оплату'))
     } finally {
@@ -315,19 +314,10 @@ function ChargesTab() {
 
   return (
     <>
-      <div className="page-toolbar">
-        <label className="field-narrow">
-          Месяц
-          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
-        </label>
-        <button onClick={() => load(month)} disabled={loading}>
-          {loading ? 'Считаем…' : 'Показать'}
-        </button>
-      </div>
-
       {savedMsg && <p className="hint-text">{savedMsg}</p>}
       {error && <p className="error">{error}</p>}
-      {data && data.results.length === 0 && <p>Нет договоров с лимитом электричества за этот месяц.</p>}
+      {loading && <p>Загрузка…</p>}
+      {data && data.results.length === 0 && !loading && <p>Нет договоров с лимитом электричества.</p>}
 
       {data && data.results.length > 0 && (
         <div className="summary-table-wrap">
